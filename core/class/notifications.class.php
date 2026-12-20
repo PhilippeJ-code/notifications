@@ -16,125 +16,163 @@
  * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
  */
 
-  require_once __DIR__  . '/../../../../core/php/core.inc.php';
+require_once __DIR__ . '/../../../../core/php/core.inc.php';
 
-  class notifications extends eqLogic
-  {
-    
-    // Fonction exécutée automatiquement avant la création de l'équipement
-      //
-      public function preInsert()
-      {
-      }
+class notifications extends eqLogic
+{
+    /** @var array<string, bool> Garde contre les boucles de notifications (directes ou croisées) */
+    private static $runningEqLogics = array();
 
-      // Fonction exécutée automatiquement après la création de l'équipement
-      //
-      public function postInsert()
-      {
-      }
+    public function preSave()
+    {
+        if (is_array($this->getConfiguration('actions', null)) && $this->getConfiguration('consigne_conf', null) !== null) {
+            $this->setConfiguration('consigne_conf', null);
+        }
+    }
 
-      // Fonction exécutée automatiquement avant la mise à jour de l'équipement
-      //
-      public function preUpdate()
-      {
-      }
+    public function postSave()
+    {
+        $obj = $this->getCmd(null, 'notify');
+        if (!is_object($obj)) {
+            $obj = new notificationsCmd();
+            $obj->setName(__('Notification', __FILE__));
+            $obj->setEqLogic_id($this->getId());
+            $obj->setLogicalId('notify');
+            $obj->setType('action');
+            $obj->setSubType('message');
+            $obj->setIsVisible(1);
+            $obj->save();
+        }
+    }
 
-      // Fonction exécutée automatiquement après la mise à jour de l'équipement
-      //
-      public function postUpdate()
-      {
-      }
+    /**
+     * Retourne la liste des actions configurées (avec repli sur l'ancienne clé consigne_conf).
+     *
+     * @return array
+     */
+    public function getNotificationActions()
+    {
+        $actions = $this->getConfiguration('actions', null);
+        if (!is_array($actions)) {
+            $legacy = $this->getConfiguration('consigne_conf', array());
+            $actions = is_array($legacy) ? $legacy : array();
+        }
+        return $actions;
+    }
 
-      // Fonction exécutée automatiquement avant la sauvegarde (création ou mise à jour) de l'équipement
-      //
-      public function preSave()
-      {
-      }
+    /**
+     * Envoie la notification vers toutes les actions configurées sur l'équipement.
+     *
+     * @param string $titre
+     * @param string $message
+     * @param array  $extraOptions Options additionnelles reçues (ex: files, answer, timeout, variable...)
+     */
+    public function envoyerNotifications($titre, $message, $extraOptions = array())
+    {
+        if (!$this->getIsEnable()) {
+            log::add(__CLASS__, 'debug', $this->getHumanName() . ' : ' . __('Équipement désactivé, notifications ignorées.', __FILE__));
+            return;
+        }
 
-      // Fonction exécutée automatiquement après la sauvegarde (création ou mise à jour) de l'équipement
-      //
-      public function postSave()
-      {
-          $obj = $this->getCmd(null, 'notify');
-          if (!is_object($obj)) {
-              $obj = new notificationsCmd();
-              $obj->setName(__('Notification', __FILE__));
-          }
-          $obj->setEqLogic_id($this->getId());
-          $obj->setLogicalId('notify');
-          $obj->setType('action');
-          $obj->setSubType('message');
-          $obj->save();
-      }
+        $eqLogicId = (string) $this->getId();
+        if (isset(self::$runningEqLogics[$eqLogicId])) {
+            log::add(__CLASS__, 'warning', $this->getHumanName() . ' : ' . __('Boucle de notification détectée, exécution interrompue.', __FILE__));
+            return;
+        }
 
-      // Fonction exécutée automatiquement avant la suppression de l'équipement
-      //
-      public function preRemove()
-      {
-      }
+        $actions = $this->getNotificationActions();
+        if (empty($actions)) {
+            log::add(__CLASS__, 'debug', $this->getHumanName() . ' : ' . __('Aucune action configurée.', __FILE__));
+            return;
+        }
 
-      // Fonction exécutée automatiquement après la suppression de l'équipement
-      //
-      public function postRemove()
-      {
-      }
+        self::$runningEqLogics[$eqLogicId] = true;
+        try {
+            foreach ($actions as $action) {
+                if (!is_array($action) || empty($action['cmd'])) {
+                    continue;
+                }
 
-      // Envoyer les notifications
-      //
-      public function envoyerNotifications($titre, $message)
-      {
-          foreach ($this->getConfiguration('consigne_conf') as $action) {
-              try {
-                  $cmd = cmd::byId(str_replace('#', '', $action['cmd']));
-                  if (!is_object($cmd)) {
-                      continue;
-                  }
-                  $options = array();
-                  if (isset($action['options'])) {
-                      $options = $action['options'];
-                      if (isset($options['title'])) {
-                          $tit = trim($options['title']);
-                          if ($tit == '') {
-                              $tit = $titre;
-                          } else {
-                            $tit = str_replace('#title#', $titre, $tit);
-                          }
-                          $options['title'] = $tit;
-                      }
-                      if (isset($options['message'])) {
-                          $options['message'] = $message;
-                      }
-                  }
-                  scenarioExpression::createAndExec('action', $action['cmd'], $options);
-              } catch (Exception $e) {
-                  log::add('vueThermostat', 'error', $this->getHumanName() . __(' : Erreur lors de l\'éxecution de ', __FILE__) . $action['cmd'] . __('. Détails : ', __FILE__) . $e->getMessage());
-              }
-          }
-      }
-  }
-  
-  class notificationsCmd extends cmd
-  {
-      // Exécution d'une commande
-      //
-      public function execute($_options = array())
-      {
-          $eqLogic = $this->getEqLogic();
-        
-          if ($this->getType() === 'action') {
-              if ($this->getSubType() === 'message') {
-                  if ($_options !== null) {
-                      $titre = '';
-                      if (isset($_options['title'])) {
-                          $titre = $_options['title'];
-                      }
-                      $message = '';
-                      if (isset($_options['message'])) {
-                          $message = $_options['message'];
-                      }
-                      $eqLogic->EnvoyerNotifications($titre, $message);
-                  }
-              }
-          }
-      }
-  }
+                if (isset($action['options']['enable']) && $action['options']['enable'] == 0) {
+                    log::add(__CLASS__, 'debug', $this->getHumanName() . ' : ' . __('Action désactivée, ignorée : ', __FILE__) . $action['cmd']);
+                    continue;
+                }
+
+                try {
+                    $cmdId = str_replace('#', '', (string) $action['cmd']);
+                    $cmd = is_numeric($cmdId) ? cmd::byId($cmdId) : cmd::byString($action['cmd']);
+                    if (!is_object($cmd)) {
+                        log::add(__CLASS__, 'warning', $this->getHumanName() . ' : ' . __('Commande introuvable : ', __FILE__) . $action['cmd']);
+                        continue;
+                    }
+
+                    if ($cmd->getEqLogic_id() == $this->getId()) {
+                        log::add(__CLASS__, 'warning', $this->getHumanName() . ' : ' . __('Auto-appel détecté et ignoré pour la commande : ', __FILE__) . $action['cmd']);
+                        continue;
+                    }
+
+                    $options = (isset($action['options']) && is_array($action['options'])) ? $action['options'] : array();
+                    unset($options['enable']);
+
+                    if (is_array($extraOptions)) {
+                        foreach ($extraOptions as $key => $value) {
+                            if ($key === 'title' || $key === 'message') {
+                                continue;
+                            }
+                            if (!isset($options[$key]) || $options[$key] === '') {
+                                $options[$key] = $value;
+                            }
+                        }
+                    }
+
+                    $isMessageCmd = ($cmd->getType() === 'action' && $cmd->getSubType() === 'message');
+
+                    if (isset($options['title']) || $isMessageCmd) {
+                        $tplTitle = isset($options['title']) ? trim((string) $options['title']) : '';
+                        if ($tplTitle === '') {
+                            $options['title'] = $titre;
+                        } else {
+                            $options['title'] = str_replace(array('#title#', '#message#'), array($titre, $message), $tplTitle);
+                        }
+                    }
+
+                    if (isset($options['message']) || $isMessageCmd) {
+                        $tplMessage = isset($options['message']) ? trim((string) $options['message']) : '';
+                        if ($tplMessage === '') {
+                            $options['message'] = $message;
+                        } else {
+                            $options['message'] = str_replace(array('#message#', '#title#'), array($message, $titre), $tplMessage);
+                        }
+                    }
+
+                    log::add(__CLASS__, 'debug', $this->getHumanName() . ' : ' . __('Exécution de ', __FILE__) . $cmd->getHumanName() . ' ' . json_encode($options));
+                    scenarioExpression::createAndExec('action', $action['cmd'], $options);
+                } catch (Throwable $e) {
+                    log::add(__CLASS__, 'error', $this->getHumanName() . __(' : Erreur lors de l\'exécution de ', __FILE__) . $action['cmd'] . __('. Détails : ', __FILE__) . $e->getMessage());
+                }
+            }
+        } finally {
+            unset(self::$runningEqLogics[$eqLogicId]);
+        }
+    }
+}
+
+class notificationsCmd extends cmd
+{
+    public function execute($_options = array())
+    {
+        $eqLogic = $this->getEqLogic();
+        if (!is_object($eqLogic)) {
+            return;
+        }
+
+        if ($this->getType() === 'action' && $this->getSubType() === 'message') {
+            if (!is_array($_options)) {
+                $_options = array();
+            }
+            $titre = isset($_options['title']) ? (string) $_options['title'] : '';
+            $message = isset($_options['message']) ? (string) $_options['message'] : '';
+            $eqLogic->envoyerNotifications($titre, $message, $_options);
+        }
+    }
+}

@@ -19,21 +19,25 @@
 require_once dirname(__FILE__) . '/../../../core/php/core.inc.php';
 
 // Fonction exécutée automatiquement après l'installation du plugin
-//
-function notifications_install() 
+function notifications_install()
 {
 }
 
 // Fonction exécutée automatiquement après la mise à jour du plugin
-//
-function notifications_update() 
+function notifications_update()
 {
+    foreach (eqLogic::byType('notifications') as $eqLogic) {
+        $legacy = $eqLogic->getConfiguration('consigne_conf', null);
+        $current = $eqLogic->getConfiguration('actions', null);
+        if (is_array($legacy) && !is_array($current)) {
+            $eqLogic->setConfiguration('actions', $legacy);
+            $eqLogic->setConfiguration('consigne_conf', null);
+            $eqLogic->save();
+        }
+    }
 }
 
 // Fonction exécutée automatiquement après la suppression du plugin
-//
-function notifications_remove() 
+function notifications_remove()
 {
 }
-
-?>
