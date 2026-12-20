@@ -76,7 +76,7 @@ $eqLogics = eqLogic::byType($plugin->getId());
                   <?php
                   $options = '';
                   foreach (jeeObject::buildTree(null, false) as $object) {
-                    $options .= '<option value="' . $object->getId() . '">' . str_repeat('&nbsp;&nbsp;', $object->getConfiguration('parentNumber')) . $object->getName() . '</option>';
+                    $options .= '<option value="' . $object->getId() . '">' . str_repeat('&nbsp;&nbsp;', (int) $object->getConfiguration('parentNumber', 0)) . $object->getName() . '</option>';
                   }
                   echo $options;
                   ?>
@@ -109,6 +109,9 @@ $eqLogics = eqLogic::byType($plugin->getId());
               <a class="btn btn-primary btn-xs pull-right addAction" data-type="act_notification" style="position: relative; top: 5px;">
                 <i class="fas fa-plus-circle"></i> {{Ajouter une action}}
               </a>
+              <a class="btn btn-default btn-xs pull-right" id="bt_testNotifications" style="position: relative; top: 5px; margin-right: 5px; display: none;" title="{{Envoyer une notification de test}}">
+                <i class="fas fa-rss"></i> {{Tester}}
+              </a>
             </legend>
             <div id="div_act_notification"></div>
           </fieldset>
@@ -116,20 +119,22 @@ $eqLogics = eqLogic::byType($plugin->getId());
       </div>
       <div role="tabpanel" class="tab-pane" id="commandtab">
         <br/>
-        <table id="table_cmd" class="table table-bordered table-condensed">
-          <thead>
-            <tr>
-              <th>{{Id}}</th>
-              <th>{{Nom}}</th>
-              <th>{{Type}}</th>
-              <th>{{Paramètres}}</th>
-              <th>{{Etat}}</th>
-              <th>{{Action}}</th>
-            </tr>
-          </thead>
-          <tbody>
-          </tbody>
-        </table>
+        <div class="table-responsive">
+          <table id="table_cmd" class="table table-bordered table-condensed">
+            <thead>
+              <tr>
+                <th>{{Id}}</th>
+                <th>{{Nom}}</th>
+                <th>{{Type}}</th>
+                <th>{{Paramètres}}</th>
+                <th>{{Etat}}</th>
+                <th>{{Action}}</th>
+              </tr>
+            </thead>
+            <tbody>
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>

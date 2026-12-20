@@ -23,7 +23,7 @@ function markModified() {
 }
 
 function setActionOptionsHtml(container, html) {
-  if (!container) return
+  if (!container || !container.isConnected) return
   container.innerHTML = html || ''
   container.querySelectorAll('script').forEach(script => {
     const newScript = document.createElement('script')
@@ -48,6 +48,21 @@ function setActionOptionsHtml(container, html) {
       if (addBtn) {
         addAction({}, addBtn.getAttribute('data-type'))
         markModified()
+        return
+      }
+
+      const testBtn = event.target.closest('#bt_testNotifications')
+      if (testBtn) {
+        const notifyRow = document.querySelector('#table_cmd tr.cmd[data-logical-id="notify"]')
+        const cmdId = testBtn.dataset.cmdId || (notifyRow ? notifyRow.getAttribute('data-cmd_id') : '')
+        if (!is_numeric(cmdId)) {
+          jeedomUtils.showAlert({ message: '{{Veuillez sauvegarder cet équipement avant de tester.}}', level: 'warning' })
+          return
+        }
+        if (typeof jeeFrontEnd !== 'undefined' && jeeFrontEnd.modifyWithoutSave) {
+          jeedomUtils.showAlert({ message: '{{Des modifications ne sont pas sauvegardées : le test utilise la dernière configuration enregistrée.}}', level: 'warning' })
+        }
+        jeedom.cmd.test(cmdId)
         return
       }
 
@@ -77,6 +92,28 @@ function setActionOptionsHtml(container, html) {
             markModified()
           })
         })
+      }
+    })
+
+    eqLogicTab.addEventListener('change', function(event) {
+      const exprField = event.target.closest('.expressionAttr')
+      if (!exprField) return
+      markModified()
+
+      if (exprField.getAttribute('data-l1key') === 'cmd') {
+        const type = exprField.getAttribute('data-type')
+        const row = type ? exprField.closest('.' + type) : null
+        const actionOptionsEl = row ? row.querySelector('.actionOptions') : null
+        if (!actionOptionsEl) return
+
+        const cmdValue = exprField.value.trim()
+        if (cmdValue === '') {
+          setActionOptionsHtml(actionOptionsEl, '')
+        } else {
+          jeedom.cmd.displayActionOption(cmdValue, '', function(html) {
+            setActionOptionsHtml(actionOptionsEl, html)
+          })
+        }
       }
     })
   }
@@ -170,23 +207,22 @@ function addCmdToTable(_cmd) {
   newRow.innerHTML = tr
   newRow.classList.add('cmd')
   newRow.setAttribute('data-cmd_id', init(_cmd.id))
+  newRow.setAttribute('data-logical-id', init(_cmd.logicalId))
   tableCmd.querySelector('tbody').appendChild(newRow)
 
-  const eqLogicIdEl = document.querySelector('.eqLogicAttr[data-l1key="id"]')
-  const eqLogicId = eqLogicIdEl ? eqLogicIdEl.jeeValue() : ''
+  newRow.setJeeValues(_cmd, '.cmdAttr')
+  jeedom.cmd.changeType(newRow, init(_cmd.subType))
 
-  jeedom.eqLogic.buildSelectCmd({
-    id: eqLogicId,
-    filter: { type: 'info' },
-    error: function(error) {
-      jeedomUtils.showAlert({ message: error.message, level: 'danger' })
-    },
-    success: function(result) {
-      newRow.querySelector('.cmdAttr[data-l1key="value"]').insertAdjacentHTML('beforeend', result)
-      newRow.setJeeValues(_cmd, '.cmdAttr')
-      jeedom.cmd.changeType(newRow, init(_cmd.subType))
+  if (_cmd.logicalId === 'notify') {
+    newRow.querySelectorAll('.cmdAttr[data-l1key="type"], .cmdAttr[data-l1key="subType"]').forEach(el => {
+      el.disabled = true
+    })
+    const testBtn = document.getElementById('bt_testNotifications')
+    if (testBtn && is_numeric(_cmd.id)) {
+      testBtn.dataset.cmdId = _cmd.id
+      testBtn.style.display = ''
     }
-  })
+  }
 }
 
 // Ajout d'une action de notification
@@ -194,14 +230,15 @@ function addAction(_action, _type) {
   const container = document.getElementById('div_' + _type)
   if (!container) return
 
-  if (!isset(_action)) {
-    _action = {}
-  }
-  if (!isset(_action.options)) {
-    _action.options = {}
-  }
-  if (!isset(_action.options.enable)) {
-    _action.options.enable = 1
+  const actionData = (isset(_action) && typeof _action === 'object' && !Array.isArray(_action))
+    ? Object.assign({}, _action)
+    : {}
+  const rawOptions = actionData.options
+  actionData.options = (isset(rawOptions) && typeof rawOptions === 'object' && !Array.isArray(rawOptions))
+    ? Object.assign({}, rawOptions)
+    : {}
+  if (!isset(actionData.options.enable)) {
+    actionData.options.enable = 1
   }
 
   let div = '<div class="' + _type + '">'
@@ -215,7 +252,7 @@ function addAction(_action, _type) {
   div += '<span class="input-group-btn">'
   div += '<a class="btn btn-default bt_removeAction roundedLeft" data-type="' + _type + '" title="{{Supprimer}}"><i class="fas fa-minus-circle"></i></a>'
   div += '</span>'
-  div += '<input class="expressionAttr form-control cmdAction" data-l1key="cmd" data-type="' + _type + '" />'
+  div += '<input class="expressionAttr form-control" data-l1key="cmd" data-type="' + _type + '" />'
   div += '<span class="input-group-btn">'
   div += '<a class="btn btn-default listCmdAction roundedRight" data-type="' + _type + '" title="{{Sélectionner une commande}}"><i class="fas fa-list-alt"></i></a>'
   div += '</span>'
@@ -227,12 +264,12 @@ function addAction(_action, _type) {
 
   container.insertAdjacentHTML('beforeend', div)
   const newRow = container.lastElementChild
-  newRow.setJeeValues(_action, '.expressionAttr')
+  newRow.setJeeValues(actionData, '.expressionAttr')
 
-  const cmdValue = init(_action.cmd, '')
+  const cmdValue = init(actionData.cmd, '')
   if (cmdValue !== '') {
     const actionOptionsEl = newRow.querySelector('.actionOptions')
-    jeedom.cmd.displayActionOption(cmdValue, _action.options, function(html) {
+    jeedom.cmd.displayActionOption(cmdValue, actionData.options, function(html) {
       setActionOptionsHtml(actionOptionsEl, html)
     })
   }
@@ -259,6 +296,27 @@ function printEqLogic(_eqLogic) {
   const container = document.getElementById('div_act_notification')
   if (!container) return
   container.innerHTML = ''
+
+  const testBtn = document.getElementById('bt_testNotifications')
+  if (testBtn) {
+    const notifyCmd = Array.isArray(_eqLogic.cmd)
+      ? _eqLogic.cmd.find(cmd => cmd && cmd.logicalId === 'notify' && is_numeric(cmd.id))
+      : null
+    if (notifyCmd) {
+      testBtn.dataset.cmdId = notifyCmd.id
+      testBtn.style.display = ''
+    } else {
+      const notifyRow = document.querySelector('#table_cmd tr.cmd[data-logical-id="notify"]')
+      const rowCmdId = notifyRow ? notifyRow.getAttribute('data-cmd_id') : ''
+      if (is_numeric(rowCmdId)) {
+        testBtn.dataset.cmdId = rowCmdId
+        testBtn.style.display = ''
+      } else {
+        delete testBtn.dataset.cmdId
+        testBtn.style.display = 'none'
+      }
+    }
+  }
 
   if (isset(_eqLogic.configuration)) {
     const actions = isset(_eqLogic.configuration.actions)

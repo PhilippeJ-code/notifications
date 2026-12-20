@@ -33,14 +33,24 @@ class notifications extends eqLogic
     public function postSave()
     {
         $obj = $this->getCmd(null, 'notify');
+        $needsSave = false;
         if (!is_object($obj)) {
             $obj = new notificationsCmd();
             $obj->setName(__('Notification', __FILE__));
             $obj->setEqLogic_id($this->getId());
             $obj->setLogicalId('notify');
-            $obj->setType('action');
-            $obj->setSubType('message');
             $obj->setIsVisible(1);
+            $needsSave = true;
+        }
+        if ($obj->getType() !== 'action') {
+            $obj->setType('action');
+            $needsSave = true;
+        }
+        if ($obj->getSubType() !== 'message') {
+            $obj->setSubType('message');
+            $needsSave = true;
+        }
+        if ($needsSave) {
             $obj->save();
         }
     }
@@ -114,38 +124,33 @@ class notifications extends eqLogic
                     $options = (isset($action['options']) && is_array($action['options'])) ? $action['options'] : array();
                     unset($options['enable']);
 
-                    if (is_array($extraOptions)) {
-                        foreach ($extraOptions as $key => $value) {
-                            if ($key === 'title' || $key === 'message') {
-                                continue;
-                            }
-                            if (!isset($options[$key]) || $options[$key] === '') {
-                                $options[$key] = $value;
+                    $isMessageCmd = ($cmd->getType() === 'action' && $cmd->getSubType() === 'message');
+
+                    if ($isMessageCmd && is_array($extraOptions)) {
+                        $forwardableKeys = array('files', 'answer', 'timeout', 'variable', 'emptyBefore');
+                        foreach ($forwardableKeys as $key) {
+                            if (isset($extraOptions[$key]) && (!isset($options[$key]) || $options[$key] === '')) {
+                                $options[$key] = $extraOptions[$key];
                             }
                         }
                     }
 
-                    $isMessageCmd = ($cmd->getType() === 'action' && $cmd->getSubType() === 'message');
+                    $replacements = array(
+                        '#title#' => $titre,
+                        '#message#' => $message,
+                    );
 
                     if (isset($options['title']) || $isMessageCmd) {
                         $tplTitle = isset($options['title']) ? trim((string) $options['title']) : '';
-                        if ($tplTitle === '') {
-                            $options['title'] = $titre;
-                        } else {
-                            $options['title'] = str_replace(array('#title#', '#message#'), array($titre, $message), $tplTitle);
-                        }
+                        $options['title'] = ($tplTitle === '') ? $titre : strtr($tplTitle, $replacements);
                     }
 
                     if (isset($options['message']) || $isMessageCmd) {
                         $tplMessage = isset($options['message']) ? trim((string) $options['message']) : '';
-                        if ($tplMessage === '') {
-                            $options['message'] = $message;
-                        } else {
-                            $options['message'] = str_replace(array('#message#', '#title#'), array($message, $titre), $tplMessage);
-                        }
+                        $options['message'] = ($tplMessage === '') ? $message : strtr($tplMessage, $replacements);
                     }
 
-                    log::add(__CLASS__, 'debug', $this->getHumanName() . ' : ' . __('Exécution de ', __FILE__) . $cmd->getHumanName() . ' ' . json_encode($options));
+                    log::add(__CLASS__, 'debug', $this->getHumanName() . ' : ' . __('Exécution de ', __FILE__) . $cmd->getHumanName() . ' ' . json_encode($options, JSON_UNESCAPED_UNICODE));
                     scenarioExpression::createAndExec('action', $action['cmd'], $options);
                 } catch (Throwable $e) {
                     log::add(__CLASS__, 'error', $this->getHumanName() . __(' : Erreur lors de l\'exécution de ', __FILE__) . $action['cmd'] . __('. Détails : ', __FILE__) . $e->getMessage());
@@ -159,6 +164,11 @@ class notifications extends eqLogic
 
 class notificationsCmd extends cmd
 {
+    public function dontRemoveCmd()
+    {
+        return $this->getLogicalId() === 'notify';
+    }
+
     public function execute($_options = array())
     {
         $eqLogic = $this->getEqLogic();
