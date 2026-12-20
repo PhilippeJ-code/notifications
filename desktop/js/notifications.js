@@ -39,6 +39,76 @@ function setActionOptionsHtml(container, html) {
   }
 }
 
+function openTestNotificationModal(cmdId) {
+  let testTitle = '{{Test}}'
+  let testMessage = '{{Ceci est un test de notification}}'
+
+  let content = '<div class="form-horizontal">'
+  content += '<div class="form-group">'
+  content += '<label class="col-sm-3 control-label">{{Titre}}</label>'
+  content += '<div class="col-sm-9">'
+  content += '<input type="text" class="form-control" id="in_testNotifTitle" value="' + testTitle + '" />'
+  content += '</div>'
+  content += '</div>'
+  content += '<div class="form-group">'
+  content += '<label class="col-sm-3 control-label">{{Message}}</label>'
+  content += '<div class="col-sm-9">'
+  content += '<textarea class="form-control" id="in_testNotifMessage" rows="3">' + testMessage + '</textarea>'
+  content += '</div>'
+  content += '</div>'
+  content += '</div>'
+
+  function onDialogInput(e) {
+    if (!e.target) return
+    if (e.target.id === 'in_testNotifTitle') {
+      testTitle = e.target.value
+    } else if (e.target.id === 'in_testNotifMessage') {
+      testMessage = e.target.value
+    }
+  }
+  document.addEventListener('input', onDialogInput)
+
+  const handleConfirm = function(result) {
+    const titleEl = document.getElementById('in_testNotifTitle')
+    const messageEl = document.getElementById('in_testNotifMessage')
+    if (titleEl) testTitle = titleEl.value
+    if (messageEl) testMessage = messageEl.value
+    document.removeEventListener('input', onDialogInput)
+
+    if (!result) return
+
+    jeedom.cmd.execute({
+      id: cmdId,
+      value: {
+        title: testTitle,
+        message: testMessage
+      },
+      error: function(error) {
+        jeedomUtils.showAlert({ message: error.message, level: 'danger' })
+      },
+      success: function() {
+        jeedomUtils.showAlert({ message: '{{Notification de test envoyée.}}', level: 'success' })
+      }
+    })
+  }
+
+  if (typeof jeeDialog !== 'undefined' && typeof jeeDialog.confirm === 'function') {
+    jeeDialog.confirm({
+      title: '{{Tester la notification}}',
+      message: content
+    }, handleConfirm)
+  } else if (typeof bootbox !== 'undefined' && typeof bootbox.confirm === 'function') {
+    bootbox.confirm({
+      title: '{{Tester la notification}}',
+      message: content,
+      callback: handleConfirm
+    })
+  } else {
+    document.removeEventListener('input', onDialogInput)
+    handleConfirm(true)
+  }
+}
+
 // Initialisation dans une IIFE pour éviter toute redéclaration lors des rechargements AJAX Jeedom
 ;(function() {
   const eqLogicTab = document.getElementById('eqlogictab')
@@ -62,7 +132,7 @@ function setActionOptionsHtml(container, html) {
         if (typeof jeeFrontEnd !== 'undefined' && jeeFrontEnd.modifyWithoutSave) {
           jeedomUtils.showAlert({ message: '{{Des modifications ne sont pas sauvegardées : le test utilise la dernière configuration enregistrée.}}', level: 'warning' })
         }
-        jeedom.cmd.test(cmdId)
+        openTestNotificationModal(cmdId)
         return
       }
 
